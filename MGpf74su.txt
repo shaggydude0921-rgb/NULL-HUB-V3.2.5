@@ -1,0 +1,3860 @@
+--//==================================================
+--// NULL HUB V3.2.1 - MOBILE / TABLET REMASTER
+--// FULL BUILD + FREEZE CHARACTER
+--// Roblox Studio / LocalScript
+--//==================================================
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+--==================================================
+-- CONFIG
+--==================================================
+
+local VERSION = "V3.2.1"
+local GUI_NAME = "NullHubV3"
+
+local IMAGE_ID = "rbxassetid://106684948304195"
+
+local POSITION_TIME = 0.15
+
+local VALID_KEY = "NULL-HUB-V3"
+local GET_KEY_URL = "https://loot-link.com/s?pUmp9gF5"
+
+local KILLSTREAK_SPEED = 350
+local KILLSTREAK_HEIGHT = 10000
+
+local MORPH_SPEED = 12
+local MORPH_DROP_DISTANCE = 50
+
+local MORPH_REMOTE_NAME = "MorphToSurviveTower"
+
+local MAX_LOG_ENTRIES = 80
+
+--==================================================
+-- STATE
+--==================================================
+
+local verified = false
+
+local savedCFrame = nil
+local autoPosition = false
+local infiniteJump = false
+local characterFrozen = false
+
+local killstreakRunning = false
+local killstreakFrozen = false
+local killstreakTween = nil
+local killstreakConnection = nil
+local killstreakStartY = nil
+
+local morphRunning = false
+local morphFinished = false
+local morphTween = nil
+local morphConnection = nil
+local morphStartCFrame = nil
+local morphToken = 0
+
+local morphNoclip = false
+local morphNoclipConnection = nil
+local morphCollisionStates = {}
+
+local scriptStartTime = os.clock()
+
+_G.NullHubOpenCount = (_G.NullHubOpenCount or 0) + 1
+local scriptOpenCount = _G.NullHubOpenCount
+
+local selectedTheme = "RED"
+local selectedFont = "GOTHAM BOLD"
+
+local themeIndex = 1
+local fontIndex = 1
+
+local logEntries = {}
+
+--==================================================
+-- THEMES
+--==================================================
+
+local themes = {
+
+	RED = {
+		Main = Color3.fromRGB(180, 25, 25),
+		Accent = Color3.fromRGB(255, 40, 40),
+		Background = Color3.fromRGB(10, 14, 12),
+		Card = Color3.fromRGB(18, 24, 20),
+		Dark = Color3.fromRGB(35, 24, 24),
+		Button = Color3.fromRGB(65, 25, 25)
+	},
+
+	BLUE = {
+		Main = Color3.fromRGB(30, 100, 190),
+		Accent = Color3.fromRGB(70, 150, 255),
+		Background = Color3.fromRGB(10, 15, 22),
+		Card = Color3.fromRGB(18, 25, 36),
+		Dark = Color3.fromRGB(20, 35, 60),
+		Button = Color3.fromRGB(25, 50, 85)
+	},
+
+	PURPLE = {
+		Main = Color3.fromRGB(120, 40, 190),
+		Accent = Color3.fromRGB(190, 90, 255),
+		Background = Color3.fromRGB(15, 11, 21),
+		Card = Color3.fromRGB(27, 20, 35),
+		Dark = Color3.fromRGB(45, 25, 65),
+		Button = Color3.fromRGB(55, 25, 75)
+	},
+
+	GREEN = {
+		Main = Color3.fromRGB(30, 140, 75),
+		Accent = Color3.fromRGB(70, 230, 130),
+		Background = Color3.fromRGB(9, 17, 13),
+		Card = Color3.fromRGB(18, 29, 22),
+		Dark = Color3.fromRGB(20, 55, 35),
+		Button = Color3.fromRGB(20, 65, 38)
+	}
+}
+
+local themeNames = {
+	"RED",
+	"BLUE",
+	"PURPLE",
+	"GREEN"
+}
+
+--==================================================
+-- FONTS
+--==================================================
+
+local fonts = {
+
+	{
+		Name = "GOTHAM BOLD",
+		Font = Enum.Font.GothamBold
+	},
+
+	{
+		Name = "GOTHAM",
+		Font = Enum.Font.Gotham
+	},
+
+	{
+		Name = "CODE",
+		Font = Enum.Font.Code
+	},
+
+	{
+		Name = "SOURCE",
+		Font = Enum.Font.SourceSans
+	}
+}
+
+--==================================================
+-- FORWARD DECLARATION
+--==================================================
+
+local renderLogs
+
+--==================================================
+-- REMOVE OLD GUI
+--==================================================
+
+local oldGui = playerGui:FindFirstChild(GUI_NAME)
+
+if oldGui then
+	oldGui:Destroy()
+end
+
+local oldLoading = playerGui:FindFirstChild("NullHubLoading")
+
+if oldLoading then
+	oldLoading:Destroy()
+end
+
+--==================================================
+-- LOG SYSTEM
+--==================================================
+
+local function addLog(message, category)
+
+	category = category or "INFO"
+
+	local timestamp = os.date("%H:%M:%S")
+
+	table.insert(
+		logEntries,
+		1,
+		string.format(
+			"[%s] [%s] %s",
+			timestamp,
+			category,
+			message
+		)
+	)
+
+	while #logEntries > MAX_LOG_ENTRIES do
+		table.remove(logEntries)
+	end
+
+	if renderLogs then
+		pcall(renderLogs)
+	end
+end
+
+addLog(
+	"NULL HUB " .. VERSION .. " initializing.",
+	"SYSTEM"
+)
+
+--==================================================
+-- LOADING GUI
+--==================================================
+
+local loadingGui = Instance.new("ScreenGui")
+loadingGui.Name = "NullHubLoading"
+loadingGui.ResetOnSpawn = false
+loadingGui.IgnoreGuiInset = true
+loadingGui.DisplayOrder = 999
+loadingGui.Parent = playerGui
+
+local loadingBackground = Instance.new("Frame")
+loadingBackground.Size = UDim2.fromScale(1, 1)
+loadingBackground.BackgroundColor3 = Color3.fromRGB(6, 8, 7)
+loadingBackground.BorderSizePixel = 0
+loadingBackground.Parent = loadingGui
+
+local loadingPanel = Instance.new("Frame")
+loadingPanel.Size = UDim2.fromOffset(390, 225)
+loadingPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+loadingPanel.Position = UDim2.fromScale(0.5, 0.5)
+loadingPanel.BackgroundColor3 = Color3.fromRGB(14, 18, 15)
+loadingPanel.BorderSizePixel = 0
+loadingPanel.Parent = loadingBackground
+
+local loadingCorner = Instance.new("UICorner")
+loadingCorner.CornerRadius = UDim.new(0, 16)
+loadingCorner.Parent = loadingPanel
+
+local loadingStroke = Instance.new("UIStroke")
+loadingStroke.Color = Color3.fromRGB(60, 210, 100)
+loadingStroke.Thickness = 2
+loadingStroke.Parent = loadingPanel
+
+local loadingImage = Instance.new("ImageLabel")
+loadingImage.Size = UDim2.fromOffset(60, 60)
+loadingImage.AnchorPoint = Vector2.new(0.5, 0)
+loadingImage.Position = UDim2.new(0.5, 0, 0, 18)
+loadingImage.BackgroundTransparency = 1
+loadingImage.Image = IMAGE_ID
+loadingImage.Parent = loadingPanel
+
+local loadingTitle = Instance.new("TextLabel")
+loadingTitle.Size = UDim2.new(1, -30, 0, 35)
+loadingTitle.Position = UDim2.fromOffset(15, 85)
+loadingTitle.BackgroundTransparency = 1
+loadingTitle.Text = "NULL HUB V3.2.1"
+loadingTitle.TextColor3 = Color3.fromRGB(70, 230, 120)
+loadingTitle.TextSize = 22
+loadingTitle.Font = Enum.Font.GothamBold
+loadingTitle.Parent = loadingPanel
+
+local loadingStatus = Instance.new("TextLabel")
+loadingStatus.Size = UDim2.new(1, -30, 0, 25)
+loadingStatus.Position = UDim2.fromOffset(15, 120)
+loadingStatus.BackgroundTransparency = 1
+loadingStatus.Text = "Starting..."
+loadingStatus.TextColor3 = Color3.fromRGB(180, 180, 180)
+loadingStatus.TextSize = 13
+loadingStatus.Font = Enum.Font.Gotham
+loadingStatus.Parent = loadingPanel
+
+local loadingBarBG = Instance.new("Frame")
+loadingBarBG.Size = UDim2.new(1, -40, 0, 10)
+loadingBarBG.Position = UDim2.fromOffset(20, 170)
+loadingBarBG.BackgroundColor3 = Color3.fromRGB(35, 40, 37)
+loadingBarBG.BorderSizePixel = 0
+loadingBarBG.Parent = loadingPanel
+
+local loadingBarCorner = Instance.new("UICorner")
+loadingBarCorner.CornerRadius = UDim.new(1, 0)
+loadingBarCorner.Parent = loadingBarBG
+
+local loadingBar = Instance.new("Frame")
+loadingBar.Size = UDim2.fromScale(0, 1)
+loadingBar.BackgroundColor3 = Color3.fromRGB(50, 210, 90)
+loadingBar.BorderSizePixel = 0
+loadingBar.Parent = loadingBarBG
+
+local loadingBarCorner2 = Instance.new("UICorner")
+loadingBarCorner2.CornerRadius = UDim.new(1, 0)
+loadingBarCorner2.Parent = loadingBar
+
+local function loadingStep(text, progress)
+
+	if not loadingGui.Parent then
+		return
+	end
+
+	loadingStatus.Text = text
+
+	local tween = TweenService:Create(
+		loadingBar,
+		TweenInfo.new(
+			0.18,
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out
+		),
+		{
+			Size = UDim2.fromScale(
+				math.clamp(progress, 0, 1),
+				1
+			)
+		}
+	)
+
+	tween:Play()
+
+	task.wait(0.12)
+end
+
+loadingStep("Starting NULL HUB...", 0.10)
+loadingStep("Preparing mobile interface...", 0.20)
+loadingStep("Preparing character controls...", 0.30)
+
+--==================================================
+-- MAIN GUI
+--==================================================
+
+local gui = Instance.new("ScreenGui")
+gui.Name = GUI_NAME
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 10
+gui.Parent = playerGui
+
+--==================================================
+-- MOBILE / TABLET SCALE
+--==================================================
+
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = 1
+uiScale.Parent = gui
+
+local viewportConnection = nil
+
+local function updateUIScale()
+
+	local camera = workspace.CurrentCamera
+
+	if not camera then
+		return
+	end
+
+	local viewport = camera.ViewportSize
+
+	local widthScale =
+		(viewport.X - 24) / 420
+
+	local heightScale =
+		(viewport.Y - 24) / 680
+
+	local scale =
+		math.min(
+			widthScale,
+			heightScale
+		)
+
+	uiScale.Scale =
+		math.clamp(
+			scale,
+			0.55,
+			1
+		)
+end
+
+local function connectViewport()
+
+	if viewportConnection then
+		viewportConnection:Disconnect()
+		viewportConnection = nil
+	end
+
+	local camera = workspace.CurrentCamera
+
+	if camera then
+
+		viewportConnection =
+			camera:GetPropertyChangedSignal(
+				"ViewportSize"
+			):Connect(updateUIScale)
+
+	end
+
+	updateUIScale()
+end
+
+workspace:GetPropertyChangedSignal(
+	"CurrentCamera"
+):Connect(function()
+
+	task.wait()
+
+	connectViewport()
+
+end)
+
+--==================================================
+-- MAIN FRAME
+--==================================================
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(420, 680)
+main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.Position = UDim2.fromScale(0.5, 0.5)
+main.BackgroundColor3 = themes.RED.Background
+main.BorderSizePixel = 0
+main.Visible = false
+main.ClipsDescendants = true
+main.Parent = gui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 16)
+mainCorner.Parent = main
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = themes.RED.Accent
+mainStroke.Thickness = 2
+mainStroke.Parent = main
+
+--==================================================
+-- TITLE BAR
+--==================================================
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -70, 0, 42)
+title.Position = UDim2.fromOffset(18, 12)
+title.BackgroundTransparency = 1
+title.Text = "NULL HUB V3.2.1"
+title.TextColor3 = themes.RED.Accent
+title.TextSize = 22
+title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = main
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(38, 38)
+close.Position = UDim2.new(1, -50, 0, 12)
+close.BackgroundColor3 = Color3.fromRGB(45, 25, 25)
+close.BorderSizePixel = 0
+close.Text = "×"
+close.TextColor3 = Color3.fromRGB(255, 100, 100)
+close.TextSize = 24
+close.Font = Enum.Font.GothamBold
+close.Parent = main
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 9)
+closeCorner.Parent = close
+
+--==================================================
+-- TABS
+--==================================================
+
+local tabs = {}
+
+local function makeTab(text, x)
+
+	local button = Instance.new("TextButton")
+
+	button.Size = UDim2.fromOffset(116, 38)
+	button.Position = UDim2.fromOffset(x, 62)
+	button.BackgroundColor3 = themes.RED.Dark
+	button.BorderSizePixel = 0
+	button.Text = text
+	button.TextColor3 = Color3.new(1, 1, 1)
+	button.TextSize = 13
+	button.Font = Enum.Font.GothamBold
+	button.Parent = main
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 9)
+	corner.Parent = button
+
+	table.insert(tabs, button)
+
+	return button
+end
+
+local page1Tab = makeTab("PAGE 1", 15)
+local page2Tab = makeTab("PAGE 2", 152)
+local page3Tab = makeTab("PAGE 3", 289)
+
+--==================================================
+-- STATUS
+--==================================================
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -30, 0, 30)
+status.Position = UDim2.new(0, 15, 1, -40)
+status.BackgroundTransparency = 1
+status.Text = "Page 1 • Character Controls"
+status.TextColor3 = Color3.fromRGB(170, 170, 170)
+status.TextSize = 12
+status.Font = Enum.Font.Gotham
+status.Parent = main
+
+--==================================================
+-- BUTTON HELPER
+--==================================================
+
+local function makeButton(parent, text, y, height)
+
+	local button = Instance.new("TextButton")
+
+	button.Size = UDim2.new(1, -30, 0, height or 48)
+	button.Position = UDim2.fromOffset(15, y)
+	button.BackgroundColor3 = themes.RED.Button
+	button.BorderSizePixel = 0
+	button.Text = text
+	button.TextColor3 = Color3.new(1, 1, 1)
+	button.TextSize = 14
+	button.Font = Enum.Font.GothamBold
+	button.AutoButtonColor = true
+	button.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = button
+
+	return button
+end
+
+--==================================================
+-- PAGE 1
+--==================================================
+
+local page1 = Instance.new("Frame")
+page1.Size = UDim2.new(1, -30, 1, -150)
+page1.Position = UDim2.fromOffset(15, 110)
+page1.BackgroundTransparency = 1
+page1.Parent = main
+
+local savePosition =
+	makeButton(
+		page1,
+		"SET POSITION",
+		0,
+		50
+	)
+
+local autoPositionButton =
+	makeButton(
+		page1,
+		"AUTO POSITION: OFF",
+		60,
+		50
+	)
+
+local teleportButton =
+	makeButton(
+		page1,
+		"TP SAVED",
+		120,
+		50
+	)
+
+local controlsTitle = Instance.new("TextLabel")
+controlsTitle.Size = UDim2.new(1, 0, 0, 28)
+controlsTitle.Position = UDim2.fromOffset(0, 185)
+controlsTitle.BackgroundTransparency = 1
+controlsTitle.Text = "CHARACTER CONTROLS"
+controlsTitle.TextColor3 = themes.RED.Accent
+controlsTitle.TextSize = 15
+controlsTitle.Font = Enum.Font.GothamBold
+controlsTitle.TextXAlignment = Enum.TextXAlignment.Left
+controlsTitle.Parent = page1
+
+-- No enclosing control frame.
+-- This intentionally removes the old red box.
+
+local speedBox = Instance.new("TextBox")
+speedBox.Size = UDim2.new(0.5, -8, 0, 46)
+speedBox.Position = UDim2.fromOffset(0, 220)
+speedBox.BackgroundColor3 = Color3.fromRGB(28, 32, 29)
+speedBox.BorderSizePixel = 0
+speedBox.PlaceholderText = "WalkSpeed"
+speedBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 130)
+speedBox.Text = ""
+speedBox.TextColor3 = Color3.new(1, 1, 1)
+speedBox.TextSize = 13
+speedBox.Font = Enum.Font.Code
+speedBox.ClearTextOnFocus = false
+speedBox.Parent = page1
+
+local speedCorner = Instance.new("UICorner")
+speedCorner.CornerRadius = UDim.new(0, 9)
+speedCorner.Parent = speedBox
+
+local jumpBox = Instance.new("TextBox")
+jumpBox.Size = UDim2.new(0.5, -8, 0, 46)
+jumpBox.Position = UDim2.new(0.5, 8, 0, 220)
+jumpBox.BackgroundColor3 = Color3.fromRGB(28, 32, 29)
+jumpBox.BorderSizePixel = 0
+jumpBox.PlaceholderText = "JumpPower"
+jumpBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 130)
+jumpBox.Text = ""
+jumpBox.TextColor3 = Color3.new(1, 1, 1)
+jumpBox.TextSize = 13
+jumpBox.Font = Enum.Font.Code
+jumpBox.ClearTextOnFocus = false
+jumpBox.Parent = page1
+
+local jumpCorner = Instance.new("UICorner")
+jumpCorner.CornerRadius = UDim.new(0, 9)
+jumpCorner.Parent = jumpBox
+
+local applyStats =
+	makeButton(
+		page1,
+		"APPLY STATS",
+		278,
+		50
+	)
+
+local resetButton =
+	makeButton(
+		page1,
+		"RESET CHARACTER",
+		338,
+		50
+	)
+
+local infiniteJumpButton =
+	makeButton(
+		page1,
+		"INFINITE JUMP: OFF",
+		398,
+		50
+	)
+
+--==================================================
+-- FREEZE CHARACTER
+--==================================================
+
+local freezeCharacterButton =
+	makeButton(
+		page1,
+		"FREEZE CHARACTER: OFF",
+		458,
+		50
+	)
+
+--==================================================
+-- PAGE 2
+--==================================================
+
+local page2 = Instance.new("Frame")
+page2.Size = UDim2.new(1, -30, 1, -150)
+page2.Position = UDim2.fromOffset(15, 110)
+page2.BackgroundTransparency = 1
+page2.Visible = false
+page2.Parent = main
+
+local page2Title = Instance.new("TextLabel")
+page2Title.Size = UDim2.new(1, 0, 0, 30)
+page2Title.BackgroundTransparency = 1
+page2Title.Text = "PAGE 2 • GAME TESTS"
+page2Title.TextColor3 = themes.RED.Accent
+page2Title.TextSize = 18
+page2Title.Font = Enum.Font.GothamBold
+page2Title.TextXAlignment = Enum.TextXAlignment.Left
+page2Title.Parent = page2
+
+local page2Scroll = Instance.new("ScrollingFrame")
+page2Scroll.Size = UDim2.new(1, 0, 1, -40)
+page2Scroll.Position = UDim2.fromOffset(0, 40)
+page2Scroll.BackgroundTransparency = 1
+page2Scroll.BorderSizePixel = 0
+page2Scroll.ScrollBarThickness = 6
+page2Scroll.ScrollBarImageColor3 = themes.RED.Accent
+page2Scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+page2Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+page2Scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+page2Scroll.Parent = page2
+
+local page2Layout = Instance.new("UIListLayout")
+page2Layout.Padding = UDim.new(0, 12)
+page2Layout.SortOrder = Enum.SortOrder.LayoutOrder
+page2Layout.Parent = page2Scroll
+
+local page2Padding = Instance.new("UIPadding")
+page2Padding.PaddingTop = UDim.new(0, 5)
+page2Padding.PaddingLeft = UDim.new(0, 3)
+page2Padding.PaddingRight = UDim.new(0, 8)
+page2Padding.PaddingBottom = UDim.new(0, 15)
+page2Padding.Parent = page2Scroll
+
+local function makeCard(parent, height)
+
+	local card = Instance.new("Frame")
+
+	card.Size = UDim2.new(1, 0, 0, height)
+	card.BackgroundColor3 = themes.RED.Card
+	card.BorderSizePixel = 0
+	card.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 11)
+	corner.Parent = card
+
+	return card
+end
+
+--==================================================
+-- KILLSTREAK CARD
+--==================================================
+
+local killCard = makeCard(page2Scroll, 260)
+
+local killTitle = Instance.new("TextLabel")
+killTitle.Size = UDim2.new(1, -20, 0, 30)
+killTitle.Position = UDim2.fromOffset(10, 10)
+killTitle.BackgroundTransparency = 1
+killTitle.Text = "KILLSTREAK GLOVES TEST"
+killTitle.TextColor3 = themes.RED.Accent
+killTitle.TextSize = 16
+killTitle.Font = Enum.Font.GothamBold
+killTitle.TextXAlignment = Enum.TextXAlignment.Left
+killTitle.Parent = killCard
+
+local killDescription = Instance.new("TextLabel")
+killDescription.Size = UDim2.new(1, -20, 0, 45)
+killDescription.Position = UDim2.fromOffset(10, 45)
+killDescription.BackgroundTransparency = 1
+killDescription.Text = "Speed: 350 studs/sec\nTarget: 10,000 studs upward"
+killDescription.TextColor3 = Color3.fromRGB(175, 175, 175)
+killDescription.TextSize = 12
+killDescription.Font = Enum.Font.Code
+killDescription.TextXAlignment = Enum.TextXAlignment.Left
+killDescription.Parent = killCard
+
+local killOpen = Instance.new("TextButton")
+killOpen.Size = UDim2.new(1, -20, 0, 52)
+killOpen.Position = UDim2.fromOffset(10, 100)
+killOpen.BackgroundColor3 = themes.RED.Main
+killOpen.BorderSizePixel = 0
+killOpen.Text = "OPEN KILLSTREAK TEST"
+killOpen.TextColor3 = Color3.new(1, 1, 1)
+killOpen.TextSize = 14
+killOpen.Font = Enum.Font.GothamBold
+killOpen.Parent = killCard
+
+local killOpenCorner = Instance.new("UICorner")
+killOpenCorner.CornerRadius = UDim.new(0, 10)
+killOpenCorner.Parent = killOpen
+
+local killInfo = Instance.new("TextLabel")
+killInfo.Size = UDim2.new(1, -20, 0, 80)
+killInfo.Position = UDim2.fromOffset(10, 165)
+killInfo.BackgroundColor3 = Color3.fromRGB(27, 32, 29)
+killInfo.BorderSizePixel = 0
+killInfo.Text = "KILLSTREAK GLOVES\nMovement test"
+killInfo.TextColor3 = Color3.fromRGB(180, 180, 180)
+killInfo.TextSize = 12
+killInfo.Font = Enum.Font.Code
+killInfo.TextXAlignment = Enum.TextXAlignment.Left
+killInfo.Parent = killCard
+
+local killInfoPad = Instance.new("UIPadding")
+killInfoPad.PaddingLeft = UDim.new(0, 12)
+killInfoPad.PaddingTop = UDim.new(0, 10)
+killInfoPad.Parent = killInfo
+
+--==================================================
+-- MORPH CARD
+--==================================================
+
+local morphCard = makeCard(page2Scroll, 260)
+
+local morphCardTitle = Instance.new("TextLabel")
+morphCardTitle.Size = UDim2.new(1, -20, 0, 30)
+morphCardTitle.Position = UDim2.fromOffset(10, 10)
+morphCardTitle.BackgroundTransparency = 1
+morphCardTitle.Text = "MORPH TO SURVIVE TOWER"
+morphCardTitle.TextColor3 = themes.RED.Accent
+morphCardTitle.TextSize = 16
+morphCardTitle.Font = Enum.Font.GothamBold
+morphCardTitle.TextXAlignment = Enum.TextXAlignment.Left
+morphCardTitle.Parent = morphCard
+
+local morphDescription = Instance.new("TextLabel")
+morphDescription.Size = UDim2.new(1, -20, 0, 45)
+morphDescription.Position = UDim2.fromOffset(10, 45)
+morphDescription.BackgroundTransparency = 1
+morphDescription.Text = "Speed: 12 studs/sec\nDrop distance: 50 studs"
+morphDescription.TextColor3 = Color3.fromRGB(175, 175, 175)
+morphDescription.TextSize = 12
+morphDescription.Font = Enum.Font.Code
+morphDescription.TextXAlignment = Enum.TextXAlignment.Left
+morphDescription.Parent = morphCard
+
+local morphOpen = Instance.new("TextButton")
+morphOpen.Size = UDim2.new(1, -20, 0, 52)
+morphOpen.Position = UDim2.fromOffset(10, 100)
+morphOpen.BackgroundColor3 = themes.RED.Main
+morphOpen.BorderSizePixel = 0
+morphOpen.Text = "OPEN MORPH TEST"
+morphOpen.TextColor3 = Color3.new(1, 1, 1)
+morphOpen.TextSize = 14
+morphOpen.Font = Enum.Font.GothamBold
+morphOpen.Parent = morphCard
+
+local morphOpenCorner = Instance.new("UICorner")
+morphOpenCorner.CornerRadius = UDim.new(0, 10)
+morphOpenCorner.Parent = morphOpen
+
+local morphInfo = Instance.new("TextLabel")
+morphInfo.Size = UDim2.new(1, -20, 0, 80)
+morphInfo.Position = UDim2.fromOffset(10, 165)
+morphInfo.BackgroundColor3 = Color3.fromRGB(27, 32, 29)
+morphInfo.BorderSizePixel = 0
+morphInfo.Text = "SERVER MORPH EVENT\nMovement + noclip test"
+morphInfo.TextColor3 = Color3.fromRGB(180, 180, 180)
+morphInfo.TextSize = 12
+morphInfo.Font = Enum.Font.Code
+morphInfo.TextXAlignment = Enum.TextXAlignment.Left
+morphInfo.Parent = morphCard
+
+local morphInfoPad = Instance.new("UIPadding")
+morphInfoPad.PaddingLeft = UDim.new(0, 12)
+morphInfoPad.PaddingTop = UDim.new(0, 10)
+morphInfoPad.Parent = morphInfo
+
+--==================================================
+-- EXTRA CARD
+--==================================================
+
+local extraCard = makeCard(page2Scroll, 150)
+
+local extraTitle = Instance.new("TextLabel")
+extraTitle.Size = UDim2.new(1, -20, 0, 30)
+extraTitle.Position = UDim2.fromOffset(10, 10)
+extraTitle.BackgroundTransparency = 1
+extraTitle.Text = "MORE TESTS"
+extraTitle.TextColor3 = themes.RED.Accent
+extraTitle.TextSize = 16
+extraTitle.Font = Enum.Font.GothamBold
+extraTitle.Parent = extraCard
+
+local extraText = Instance.new("TextLabel")
+extraText.Size = UDim2.new(1, -20, 0, 80)
+extraText.Position = UDim2.fromOffset(10, 50)
+extraText.BackgroundTransparency = 1
+extraText.Text = "Additional game-development tests can be added here in future versions."
+extraText.TextColor3 = Color3.fromRGB(170, 170, 170)
+extraText.TextSize = 13
+extraText.Font = Enum.Font.Gotham
+extraText.TextWrapped = true
+extraText.TextXAlignment = Enum.TextXAlignment.Left
+extraText.Parent = extraCard
+
+--==================================================
+-- PAGE 3
+--==================================================
+
+local page3 = Instance.new("Frame")
+page3.Size = UDim2.new(1, -30, 1, -150)
+page3.Position = UDim2.fromOffset(15, 110)
+page3.BackgroundTransparency = 1
+page3.Visible = false
+page3.Parent = main
+
+local page3Title = Instance.new("TextLabel")
+page3Title.Size = UDim2.new(1, 0, 0, 30)
+page3Title.BackgroundTransparency = 1
+page3Title.Text = "PAGE 3 • SCRIPT LOG"
+page3Title.TextColor3 = themes.RED.Accent
+page3Title.TextSize = 18
+page3Title.Font = Enum.Font.GothamBold
+page3Title.TextXAlignment = Enum.TextXAlignment.Left
+page3Title.Parent = page3
+
+--==================================================
+-- LOG BOX
+--==================================================
+
+local logBox = Instance.new("ScrollingFrame")
+logBox.Size = UDim2.new(1, 0, 0, 205)
+logBox.Position = UDim2.fromOffset(0, 45)
+logBox.BackgroundColor3 = themes.RED.Card
+logBox.BorderSizePixel = 0
+logBox.ScrollBarThickness = 5
+logBox.ScrollBarImageColor3 = themes.RED.Accent
+logBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+logBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+logBox.ScrollingDirection = Enum.ScrollingDirection.Y
+logBox.Parent = page3
+
+local logCorner = Instance.new("UICorner")
+logCorner.CornerRadius = UDim.new(0, 11)
+logCorner.Parent = logBox
+
+local logLayout = Instance.new("UIListLayout")
+logLayout.Padding = UDim.new(0, 3)
+logLayout.SortOrder = Enum.SortOrder.LayoutOrder
+logLayout.Parent = logBox
+
+local logPadding = Instance.new("UIPadding")
+logPadding.PaddingTop = UDim.new(0, 10)
+logPadding.PaddingLeft = UDim.new(0, 10)
+logPadding.PaddingRight = UDim.new(0, 8)
+logPadding.PaddingBottom = UDim.new(0, 10)
+logPadding.Parent = logBox
+
+--==================================================
+-- STATUS CARD
+--==================================================
+
+local statsCard = Instance.new("TextLabel")
+statsCard.Size = UDim2.new(1, 0, 0, 125)
+statsCard.Position = UDim2.fromOffset(0, 260)
+statsCard.BackgroundColor3 = themes.RED.Card
+statsCard.BorderSizePixel = 0
+statsCard.TextColor3 = Color3.fromRGB(220, 220, 220)
+statsCard.TextSize = 11
+statsCard.Font = Enum.Font.Code
+statsCard.TextXAlignment = Enum.TextXAlignment.Left
+statsCard.TextYAlignment = Enum.TextYAlignment.Top
+statsCard.Parent = page3
+
+local statsCorner = Instance.new("UICorner")
+statsCorner.CornerRadius = UDim.new(0, 11)
+statsCorner.Parent = statsCard
+
+local statsPadding = Instance.new("UIPadding")
+statsPadding.PaddingLeft = UDim.new(0, 14)
+statsPadding.PaddingTop = UDim.new(0, 10)
+statsPadding.Parent = statsCard
+
+--==================================================
+-- FONT
+--==================================================
+
+local fontLabel = Instance.new("TextLabel")
+fontLabel.Size = UDim2.fromOffset(130, 30)
+fontLabel.Position = UDim2.fromOffset(0, 405)
+fontLabel.BackgroundTransparency = 1
+fontLabel.Text = "FONT"
+fontLabel.TextColor3 = themes.RED.Accent
+fontLabel.TextSize = 14
+fontLabel.Font = Enum.Font.GothamBold
+fontLabel.TextXAlignment = Enum.TextXAlignment.Left
+fontLabel.Parent = page3
+
+local fontButton = Instance.new("TextButton")
+fontButton.Size = UDim2.new(1, -145, 0, 42)
+fontButton.Position = UDim2.fromOffset(145, 400)
+fontButton.BackgroundColor3 = Color3.fromRGB(35, 40, 37)
+fontButton.BorderSizePixel = 0
+fontButton.Text = selectedFont
+fontButton.TextColor3 = Color3.new(1, 1, 1)
+fontButton.TextSize = 13
+fontButton.Font = Enum.Font.GothamBold
+fontButton.Parent = page3
+
+local fontCorner = Instance.new("UICorner")
+fontCorner.CornerRadius = UDim.new(0, 9)
+fontCorner.Parent = fontButton
+
+--==================================================
+-- THEME
+--==================================================
+
+local themeLabel = Instance.new("TextLabel")
+themeLabel.Size = UDim2.fromOffset(130, 30)
+themeLabel.Position = UDim2.fromOffset(0, 465)
+themeLabel.BackgroundTransparency = 1
+themeLabel.Text = "THEME"
+themeLabel.TextColor3 = themes.RED.Accent
+themeLabel.TextSize = 14
+themeLabel.Font = Enum.Font.GothamBold
+themeLabel.TextXAlignment = Enum.TextXAlignment.Left
+themeLabel.Parent = page3
+
+local themeButton = Instance.new("TextButton")
+themeButton.Size = UDim2.new(1, -145, 0, 42)
+themeButton.Position = UDim2.fromOffset(145, 460)
+themeButton.BackgroundColor3 = Color3.fromRGB(35, 40, 37)
+themeButton.BorderSizePixel = 0
+themeButton.Text = selectedTheme
+themeButton.TextColor3 = Color3.new(1, 1, 1)
+themeButton.TextSize = 13
+themeButton.Font = Enum.Font.GothamBold
+themeButton.Parent = page3
+
+local themeCorner = Instance.new("UICorner")
+themeCorner.CornerRadius = UDim.new(0, 9)
+themeCorner.Parent = themeButton
+
+--==================================================
+-- OPEN BUTTON
+--==================================================
+
+local openButton = Instance.new("ImageButton")
+openButton.Name = "OpenNullHub"
+openButton.Size = UDim2.fromOffset(58, 58)
+openButton.Position = UDim2.new(0, 16, 0.5, -29)
+openButton.BackgroundColor3 = Color3.fromRGB(12, 18, 14)
+openButton.BorderSizePixel = 0
+openButton.Image = IMAGE_ID
+openButton.ScaleType = Enum.ScaleType.Fit
+openButton.Visible = false
+openButton.Parent = gui
+
+local openCorner = Instance.new("UICorner")
+openCorner.CornerRadius = UDim.new(0, 13)
+openCorner.Parent = openButton
+
+local openStroke = Instance.new("UIStroke")
+openStroke.Color = themes.RED.Accent
+openStroke.Thickness = 2
+openStroke.Parent = openButton
+
+--==================================================
+-- KEY FRAME
+--==================================================
+
+local keyFrame = Instance.new("Frame")
+keyFrame.Name = "KeyFrame"
+keyFrame.Size = UDim2.fromOffset(390, 330)
+keyFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+keyFrame.Position = UDim2.fromScale(0.5, 0.5)
+keyFrame.BackgroundColor3 = themes.RED.Background
+keyFrame.BorderSizePixel = 0
+keyFrame.Visible = false
+keyFrame.Parent = gui
+
+local keyCorner = Instance.new("UICorner")
+keyCorner.CornerRadius = UDim.new(0, 15)
+keyCorner.Parent = keyFrame
+
+local keyStroke = Instance.new("UIStroke")
+keyStroke.Color = themes.RED.Accent
+keyStroke.Thickness = 2
+keyStroke.Parent = keyFrame
+
+local keyTitle = Instance.new("TextLabel")
+keyTitle.Size = UDim2.new(1, -30, 0, 45)
+keyTitle.Position = UDim2.fromOffset(15, 35)
+keyTitle.BackgroundTransparency = 1
+keyTitle.Text = "NULL HUB V3.2.1"
+keyTitle.TextColor3 = themes.RED.Accent
+keyTitle.TextSize = 23
+keyTitle.Font = Enum.Font.GothamBold
+keyTitle.Parent = keyFrame
+
+local keyBox = Instance.new("TextBox")
+keyBox.Size = UDim2.new(1, -30, 0, 48)
+keyBox.Position = UDim2.fromOffset(15, 95)
+keyBox.BackgroundColor3 = Color3.fromRGB(28, 32, 29)
+keyBox.BorderSizePixel = 0
+keyBox.PlaceholderText = "Enter key..."
+keyBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 130)
+keyBox.Text = ""
+keyBox.TextColor3 = Color3.new(1, 1, 1)
+keyBox.TextSize = 13
+keyBox.Font = Enum.Font.Code
+keyBox.ClearTextOnFocus = false
+keyBox.Parent = keyFrame
+
+local keyBoxCorner = Instance.new("UICorner")
+keyBoxCorner.CornerRadius = UDim.new(0, 9)
+keyBoxCorner.Parent = keyBox
+
+local getKey = Instance.new("TextButton")
+getKey.Size = UDim2.new(0.5, -20, 0, 48)
+getKey.Position = UDim2.fromOffset(15, 160)
+getKey.BackgroundColor3 = themes.RED.Button
+getKey.BorderSizePixel = 0
+getKey.Text = "GET KEY"
+getKey.TextColor3 = Color3.new(1, 1, 1)
+getKey.TextSize = 13
+getKey.Font = Enum.Font.GothamBold
+getKey.Parent = keyFrame
+
+local getCorner = Instance.new("UICorner")
+getCorner.CornerRadius = UDim.new(0, 9)
+getCorner.Parent = getKey
+
+local verify = Instance.new("TextButton")
+verify.Size = UDim2.new(0.5, -20, 0, 48)
+verify.Position = UDim2.new(0.5, 5, 0, 160)
+verify.BackgroundColor3 = themes.RED.Main
+verify.BorderSizePixel = 0
+verify.Text = "VERIFY"
+verify.TextColor3 = Color3.new(1, 1, 1)
+verify.TextSize = 13
+verify.Font = Enum.Font.GothamBold
+verify.Parent = keyFrame
+
+local verifyCorner = Instance.new("UICorner")
+verifyCorner.CornerRadius = UDim.new(0, 9)
+verifyCorner.Parent = verify
+
+local keyStatus = Instance.new("TextLabel")
+keyStatus.Size = UDim2.new(1, -30, 0, 60)
+keyStatus.Position = UDim2.fromOffset(15, 220)
+keyStatus.BackgroundTransparency = 1
+keyStatus.Text = "Enter your key"
+keyStatus.TextColor3 = Color3.fromRGB(170, 170, 170)
+keyStatus.TextSize = 12
+keyStatus.Font = Enum.Font.Gotham
+keyStatus.TextWrapped = true
+keyStatus.Parent = keyFrame
+
+--==================================================
+-- UPDATE FRAME
+--==================================================
+
+local updateFrame = Instance.new("Frame")
+updateFrame.Name = "UpdateFrame"
+updateFrame.Size = UDim2.fromOffset(390, 350)
+updateFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+updateFrame.Position = UDim2.fromScale(0.5, 0.5)
+updateFrame.BackgroundColor3 = themes.RED.Background
+updateFrame.BorderSizePixel = 0
+updateFrame.Visible = false
+updateFrame.Parent = gui
+
+local updateCorner = Instance.new("UICorner")
+updateCorner.CornerRadius = UDim.new(0, 15)
+updateCorner.Parent = updateFrame
+
+local updateStroke = Instance.new("UIStroke")
+updateStroke.Color = themes.RED.Accent
+updateStroke.Thickness = 2
+updateStroke.Parent = updateFrame
+
+local updateTitle = Instance.new("TextLabel")
+updateTitle.Size = UDim2.new(1, -30, 0, 40)
+updateTitle.Position = UDim2.fromOffset(15, 25)
+updateTitle.BackgroundTransparency = 1
+updateTitle.Text = "UPDATE V3.2.1"
+updateTitle.TextColor3 = themes.RED.Accent
+updateTitle.TextSize = 23
+updateTitle.Font = Enum.Font.GothamBold
+updateTitle.Parent = updateFrame
+
+local updateText = Instance.new("TextLabel")
+updateText.Size = UDim2.new(1, -30, 0, 205)
+updateText.Position = UDim2.fromOffset(15, 72)
+updateText.BackgroundTransparency = 1
+updateText.Text =
+	"✓ Mobile / Tablet scaling\n" ..
+	"✓ Position Saver + Auto Position\n" ..
+	"✓ WalkSpeed / JumpPower\n" ..
+	"✓ Infinite Jump\n" ..
+	"✓ Freeze Character\n" ..
+	"✓ Scrollable Game Tests\n" ..
+	"✓ Killstreak Test\n" ..
+	"✓ Morph Test + Noclip\n" ..
+	"✓ Improved Script Log\n" ..
+	"✓ Timestamped Events\n" ..
+	"✓ Character Controls Fixed\n" ..
+	"✓ Red Control Box Removed\n" ..
+	"✓ Random Key Continue Removed\n" ..
+	"✓ Loading System Fixed"
+
+updateText.TextColor3 = Color3.fromRGB(195, 195, 195)
+updateText.TextSize = 13
+updateText.Font = Enum.Font.Gotham
+updateText.TextXAlignment = Enum.TextXAlignment.Left
+updateText.TextYAlignment = Enum.TextYAlignment.Top
+updateText.TextWrapped = true
+updateText.Parent = updateFrame
+
+local updateContinue = Instance.new("TextButton")
+updateContinue.Name = "UpdateContinue"
+updateContinue.Size = UDim2.new(1, -30, 0, 48)
+updateContinue.Position = UDim2.new(0, 15, 1, -63)
+updateContinue.BackgroundColor3 = themes.RED.Main
+updateContinue.BorderSizePixel = 0
+updateContinue.Text = "CONTINUE TO KEY"
+updateContinue.TextColor3 = Color3.new(1, 1, 1)
+updateContinue.TextSize = 14
+updateContinue.Font = Enum.Font.GothamBold
+updateContinue.Parent = updateFrame
+
+local updateContinueCorner = Instance.new("UICorner")
+updateContinueCorner.CornerRadius = UDim.new(0, 10)
+updateContinueCorner.Parent = updateContinue
+
+--==================================================
+-- KILL PANEL
+--==================================================
+
+local killPanel = Instance.new("Frame")
+killPanel.Name = "KillPanel"
+killPanel.Size = UDim2.fromOffset(400, 500)
+killPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+killPanel.Position = UDim2.fromScale(0.5, 0.5)
+killPanel.BackgroundColor3 = themes.RED.Background
+killPanel.BorderSizePixel = 0
+killPanel.Visible = false
+killPanel.Parent = gui
+
+local killPanelCorner = Instance.new("UICorner")
+killPanelCorner.CornerRadius = UDim.new(0, 15)
+killPanelCorner.Parent = killPanel
+
+local killPanelStroke = Instance.new("UIStroke")
+killPanelStroke.Color = themes.RED.Accent
+killPanelStroke.Thickness = 2
+killPanelStroke.Parent = killPanel
+
+local killPanelTitle = Instance.new("TextLabel")
+killPanelTitle.Size = UDim2.new(1, -65, 0, 60)
+killPanelTitle.Position = UDim2.fromOffset(18, 15)
+killPanelTitle.BackgroundTransparency = 1
+killPanelTitle.Text = "KILLSTREAK GLOVES TEST"
+killPanelTitle.TextColor3 = themes.RED.Accent
+killPanelTitle.TextSize = 18
+killPanelTitle.Font = Enum.Font.GothamBold
+killPanelTitle.TextXAlignment = Enum.TextXAlignment.Left
+killPanelTitle.Parent = killPanel
+
+local killClose = Instance.new("TextButton")
+killClose.Size = UDim2.fromOffset(36, 36)
+killClose.Position = UDim2.new(1, -48, 0, 12)
+killClose.BackgroundColor3 = themes.RED.Button
+killClose.BorderSizePixel = 0
+killClose.Text = "×"
+killClose.TextColor3 = Color3.fromRGB(255, 100, 100)
+killClose.TextSize = 23
+killClose.Font = Enum.Font.GothamBold
+killClose.Parent = killPanel
+
+local killCloseCorner = Instance.new("UICorner")
+killCloseCorner.CornerRadius = UDim.new(0, 9)
+killCloseCorner.Parent = killClose
+
+local killToggle = Instance.new("TextButton")
+killToggle.Size = UDim2.new(1, -30, 0, 52)
+killToggle.Position = UDim2.fromOffset(15, 85)
+killToggle.BackgroundColor3 = themes.RED.Button
+killToggle.BorderSizePixel = 0
+killToggle.Text = "KILLSTREAK TEST: OFF"
+killToggle.TextColor3 = Color3.new(1, 1, 1)
+killToggle.TextSize = 14
+killToggle.Font = Enum.Font.GothamBold
+killToggle.Parent = killPanel
+
+local killToggleCorner = Instance.new("UICorner")
+killToggleCorner.CornerRadius = UDim.new(0, 10)
+killToggleCorner.Parent = killToggle
+
+local killStats = Instance.new("TextLabel")
+killStats.Size = UDim2.new(1, -30, 0, 220)
+killStats.Position = UDim2.fromOffset(15, 150)
+killStats.BackgroundColor3 = themes.RED.Card
+killStats.BorderSizePixel = 0
+killStats.TextColor3 = Color3.fromRGB(190, 190, 190)
+killStats.TextSize = 13
+killStats.Font = Enum.Font.Code
+killStats.TextXAlignment = Enum.TextXAlignment.Left
+killStats.TextYAlignment = Enum.TextYAlignment.Top
+killStats.Parent = killPanel
+
+local killStatsPad = Instance.new("UIPadding")
+killStatsPad.PaddingLeft = UDim.new(0, 14)
+killStatsPad.PaddingTop = UDim.new(0, 12)
+killStatsPad.Parent = killStats
+
+--==================================================
+-- MORPH PANEL
+--==================================================
+
+local morphPanel = Instance.new("Frame")
+morphPanel.Name = "MorphPanel"
+morphPanel.Size = UDim2.fromOffset(400, 500)
+morphPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+morphPanel.Position = UDim2.fromScale(0.5, 0.5)
+morphPanel.BackgroundColor3 = themes.RED.Background
+morphPanel.BorderSizePixel = 0
+morphPanel.Visible = false
+morphPanel.Parent = gui
+
+local morphPanelCorner = Instance.new("UICorner")
+morphPanelCorner.CornerRadius = UDim.new(0, 15)
+morphPanelCorner.Parent = morphPanel
+
+local morphPanelStroke = Instance.new("UIStroke")
+morphPanelStroke.Color = themes.RED.Accent
+morphPanelStroke.Thickness = 2
+morphPanelStroke.Parent = morphPanel
+
+local morphPanelTitle = Instance.new("TextLabel")
+morphPanelTitle.Size = UDim2.new(1, -65, 0, 60)
+morphPanelTitle.Position = UDim2.fromOffset(18, 15)
+morphPanelTitle.BackgroundTransparency = 1
+morphPanelTitle.Text = "MORPH TO SURVIVE TOWER"
+morphPanelTitle.TextColor3 = themes.RED.Accent
+morphPanelTitle.TextSize = 18
+morphPanelTitle.Font = Enum.Font.GothamBold
+morphPanelTitle.TextXAlignment = Enum.TextXAlignment.Left
+morphPanelTitle.Parent = morphPanel
+
+local morphClose = Instance.new("TextButton")
+morphClose.Size = UDim2.fromOffset(36, 36)
+morphClose.Position = UDim2.new(1, -48, 0, 12)
+morphClose.BackgroundColor3 = themes.RED.Button
+morphClose.BorderSizePixel = 0
+morphClose.Text = "×"
+morphClose.TextColor3 = Color3.fromRGB(255, 100, 100)
+morphClose.TextSize = 23
+morphClose.Font = Enum.Font.GothamBold
+morphClose.Parent = morphPanel
+
+local morphCloseCorner = Instance.new("UICorner")
+morphCloseCorner.CornerRadius = UDim.new(0, 9)
+morphCloseCorner.Parent = morphClose
+
+local morphToggle = Instance.new("TextButton")
+morphToggle.Size = UDim2.new(1, -30, 0, 52)
+morphToggle.Position = UDim2.fromOffset(15, 100)
+morphToggle.BackgroundColor3 = themes.RED.Button
+morphToggle.BorderSizePixel = 0
+morphToggle.Text = "MORPH TEST: OFF"
+morphToggle.TextColor3 = Color3.new(1, 1, 1)
+morphToggle.TextSize = 14
+morphToggle.Font = Enum.Font.GothamBold
+morphToggle.Parent = morphPanel
+
+local morphToggleCorner = Instance.new("UICorner")
+morphToggleCorner.CornerRadius = UDim.new(0, 10)
+morphToggleCorner.Parent = morphToggle
+
+local morphStats = Instance.new("TextLabel")
+morphStats.Size = UDim2.new(1, -30, 0, 220)
+morphStats.Position = UDim2.fromOffset(15, 165)
+morphStats.BackgroundColor3 = themes.RED.Card
+morphStats.BorderSizePixel = 0
+morphStats.TextColor3 = Color3.fromRGB(190, 190, 190)
+morphStats.TextSize = 13
+morphStats.Font = Enum.Font.Code
+morphStats.TextXAlignment = Enum.TextXAlignment.Left
+morphStats.TextYAlignment = Enum.TextYAlignment.Top
+morphStats.Parent = morphPanel
+
+local morphStatsPad = Instance.new("UIPadding")
+morphStatsPad.PaddingLeft = UDim.new(0, 14)
+morphStatsPad.PaddingTop = UDim.new(0, 12)
+morphStatsPad.Parent = morphStats
+
+--==================================================
+-- CHARACTER HELPERS
+--==================================================
+
+local function getCharacter()
+
+	local character = player.Character
+
+	if not character then
+		return nil, nil, nil
+	end
+
+	local humanoid =
+		character:FindFirstChildOfClass(
+			"Humanoid"
+		)
+
+	local root =
+		character:FindFirstChild(
+			"HumanoidRootPart"
+		)
+
+	return character, humanoid, root
+end
+
+--==================================================
+-- FORMAT DURATION
+--==================================================
+
+local function formatDuration(seconds)
+
+	local total =
+		math.floor(
+			math.max(
+				seconds,
+				0
+			)
+		)
+
+	local hours =
+		math.floor(
+			total / 3600
+		)
+
+	local minutes =
+		math.floor(
+			(total % 3600) / 60
+		)
+
+	local secs =
+		total % 60
+
+	return string.format(
+		"%02d:%02d:%02d",
+		hours,
+		minutes,
+		secs
+	)
+end
+
+--==================================================
+-- RENDER LOGS
+--==================================================
+
+renderLogs = function()
+
+	if not logBox or not logBox.Parent then
+		return
+	end
+
+	for _, child in ipairs(logBox:GetChildren()) do
+
+		if child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+
+	for index, entry in ipairs(logEntries) do
+
+		local label = Instance.new("TextLabel")
+
+		label.Size = UDim2.new(
+			1,
+			-5,
+			0,
+			20
+		)
+
+		label.BackgroundTransparency = 1
+		label.Text = entry
+		label.TextColor3 =
+			Color3.fromRGB(
+				190,
+				190,
+				190
+			)
+
+		label.TextSize = 11
+		label.Font = Enum.Font.Code
+
+		label.TextXAlignment =
+			Enum.TextXAlignment.Left
+
+		label.TextTruncate =
+			Enum.TextTruncate.AtEnd
+
+		label.LayoutOrder = index
+		label.Parent = logBox
+	end
+end
+
+--==================================================
+-- UPDATE STATS
+--==================================================
+
+local function updateStats()
+
+	local character, humanoid, root =
+		getCharacter()
+
+	local characterState = "NOT READY"
+
+	if character and humanoid and root then
+		characterState = "READY"
+	end
+
+	local positionState =
+		savedCFrame
+		and "SAVED"
+		or "EMPTY"
+
+	local killState = "OFF"
+
+	if killstreakRunning then
+		killState = "RUNNING"
+	elseif killstreakFrozen then
+		killState = "COMPLETE"
+	end
+
+	local morphState = "OFF"
+
+	if morphRunning then
+		morphState = "RUNNING"
+	elseif morphFinished then
+		morphState = "COMPLETE"
+	end
+
+	statsCard.Text =
+		"NULL HUB V3.2.1 • SCRIPT STATUS\n" ..
+		"────────────────────────────\n" ..
+		"VERSION       : " ..
+			VERSION .. "\n" ..
+
+		"OPEN COUNT    : " ..
+			tostring(scriptOpenCount) .. "\n" ..
+
+		"SESSION       : " ..
+			formatDuration(
+				os.clock() -
+				scriptStartTime
+			) .. "\n" ..
+
+		"KEY           : " ..
+			(
+				verified
+				and "VERIFIED"
+				or "LOCKED"
+			) .. "\n" ..
+
+		"CHARACTER     : " ..
+			characterState .. "\n" ..
+
+		"POSITION      : " ..
+			positionState .. "\n" ..
+
+		"AUTO POSITION : " ..
+			(
+				autoPosition
+				and "ON"
+				or "OFF"
+			) .. "\n" ..
+
+		"INFINITE JUMP : " ..
+			(
+				infiniteJump
+				and "ON"
+				or "OFF"
+			) .. "\n" ..
+
+		"FREEZE        : " ..
+			(
+				characterFrozen
+				and "ON"
+				or "OFF"
+			) .. "\n" ..
+
+		"KILLSTREAK    : " ..
+			killState .. "\n" ..
+
+		"MORPH         : " ..
+			morphState .. "\n" ..
+
+		"NOCLIP        : " ..
+			(
+				morphNoclip
+				and "ON"
+				or "OFF"
+			) .. "\n" ..
+
+		"THEME         : " ..
+			selectedTheme .. "\n" ..
+
+		"FONT          : " ..
+			selectedFont
+end
+
+--==================================================
+-- THEME
+--==================================================
+
+local function applyTheme()
+
+	local theme = themes[selectedTheme]
+
+	main.BackgroundColor3 =
+		theme.Background
+
+	keyFrame.BackgroundColor3 =
+		theme.Background
+
+	updateFrame.BackgroundColor3 =
+		theme.Background
+
+	killPanel.BackgroundColor3 =
+		theme.Background
+
+	morphPanel.BackgroundColor3 =
+		theme.Background
+
+	mainStroke.Color =
+		theme.Accent
+
+	keyStroke.Color =
+		theme.Accent
+
+	updateStroke.Color =
+		theme.Accent
+
+	killPanelStroke.Color =
+		theme.Accent
+
+	morphPanelStroke.Color =
+		theme.Accent
+
+	title.TextColor3 =
+		theme.Accent
+
+	keyTitle.TextColor3 =
+		theme.Accent
+
+	updateTitle.TextColor3 =
+		theme.Accent
+
+	killPanelTitle.TextColor3 =
+		theme.Accent
+
+	morphPanelTitle.TextColor3 =
+		theme.Accent
+
+	controlsTitle.TextColor3 =
+		theme.Accent
+
+	page2Title.TextColor3 =
+		theme.Accent
+
+	page3Title.TextColor3 =
+		theme.Accent
+
+	fontLabel.TextColor3 =
+		theme.Accent
+
+	themeLabel.TextColor3 =
+		theme.Accent
+
+	openStroke.Color =
+		theme.Accent
+
+	page1Tab.BackgroundColor3 =
+		theme.Main
+
+	page2Tab.BackgroundColor3 =
+		theme.Dark
+
+	page3Tab.BackgroundColor3 =
+		theme.Dark
+
+	savePosition.BackgroundColor3 =
+		theme.Button
+
+	teleportButton.BackgroundColor3 =
+		theme.Button
+
+	autoPositionButton.BackgroundColor3 =
+		autoPosition
+		and theme.Main
+		or theme.Button
+
+	applyStats.BackgroundColor3 =
+		theme.Main
+
+	resetButton.BackgroundColor3 =
+		theme.Button
+
+	infiniteJumpButton.BackgroundColor3 =
+		infiniteJump
+		and theme.Main
+		or theme.Button
+
+	freezeCharacterButton.BackgroundColor3 =
+		characterFrozen
+		and theme.Main
+		or theme.Button
+
+	killOpen.BackgroundColor3 =
+		theme.Main
+
+	morphOpen.BackgroundColor3 =
+		theme.Main
+
+	killToggle.BackgroundColor3 =
+		killstreakRunning
+		and theme.Main
+		or theme.Button
+
+	morphToggle.BackgroundColor3 =
+		(
+			morphRunning
+			or morphFinished
+		)
+		and theme.Main
+		or theme.Button
+
+	updateContinue.BackgroundColor3 =
+		theme.Main
+
+	verify.BackgroundColor3 =
+		theme.Main
+
+	getKey.BackgroundColor3 =
+		theme.Button
+
+	themeButton.BackgroundColor3 =
+		theme.Button
+
+	fontButton.BackgroundColor3 =
+		theme.Button
+
+	page2Scroll.ScrollBarImageColor3 =
+		theme.Accent
+
+	logBox.ScrollBarImageColor3 =
+		theme.Accent
+
+	updateStats()
+end
+
+--==================================================
+-- FONT
+--==================================================
+
+local function applyFont()
+
+	local fontData =
+		fonts[fontIndex]
+
+	title.Font =
+		fontData.Font
+
+	keyTitle.Font =
+		fontData.Font
+
+	updateTitle.Font =
+		fontData.Font
+
+	killPanelTitle.Font =
+		fontData.Font
+
+	morphPanelTitle.Font =
+		fontData.Font
+
+	fontButton.Text =
+		fontData.Name
+
+	updateStats()
+end
+
+--==================================================
+-- PAGE SYSTEM
+--==================================================
+
+local function showPage1()
+
+	page1.Visible = true
+	page2.Visible = false
+	page3.Visible = false
+
+	local theme =
+		themes[selectedTheme]
+
+	page1Tab.BackgroundColor3 =
+		theme.Main
+
+	page2Tab.BackgroundColor3 =
+		theme.Dark
+
+	page3Tab.BackgroundColor3 =
+		theme.Dark
+
+	status.Text =
+		"Page 1 • Character Controls"
+end
+
+local function showPage2()
+
+	page1.Visible = false
+	page2.Visible = true
+	page3.Visible = false
+
+	local theme =
+		themes[selectedTheme]
+
+	page1Tab.BackgroundColor3 =
+		theme.Dark
+
+	page2Tab.BackgroundColor3 =
+		theme.Main
+
+	page3Tab.BackgroundColor3 =
+		theme.Dark
+
+	page2Scroll.CanvasPosition =
+		Vector2.new(0, 0)
+
+	status.Text =
+		"Page 2 • Game Tests"
+
+	addLog(
+		"Opened Page 2.",
+		"UI"
+	)
+end
+
+local function showPage3()
+
+	page1.Visible = false
+	page2.Visible = false
+	page3.Visible = true
+
+	local theme =
+		themes[selectedTheme]
+
+	page1Tab.BackgroundColor3 =
+		theme.Dark
+
+	page2Tab.BackgroundColor3 =
+		theme.Dark
+
+	page3Tab.BackgroundColor3 =
+		theme.Main
+
+	status.Text =
+		"Page 3 • Script Log"
+
+	updateStats()
+	renderLogs()
+end
+
+page1Tab.MouseButton1Click:Connect(
+	function()
+
+		showPage1()
+
+		addLog(
+			"Opened Page 1.",
+			"UI"
+		)
+	end
+)
+
+page2Tab.MouseButton1Click:Connect(
+	showPage2
+)
+
+page3Tab.MouseButton1Click:Connect(
+	showPage3
+)
+
+--==================================================
+-- POSITION SYSTEM
+--==================================================
+
+savePosition.MouseButton1Click:Connect(
+	function()
+
+		local _, _, root =
+			getCharacter()
+
+		if not root then
+
+			status.Text =
+				"Character not found."
+
+			addLog(
+				"Position save failed: character not found.",
+				"ERROR"
+			)
+
+			return
+		end
+
+		savedCFrame =
+			root.CFrame
+
+		savePosition.Text =
+			"✓ POSITION SAVED"
+
+		status.Text =
+			"Position saved."
+
+		addLog(
+			string.format(
+				"Position saved: %.1f, %.1f, %.1f",
+				root.Position.X,
+				root.Position.Y,
+				root.Position.Z
+			),
+			"POSITION"
+		)
+
+		updateStats()
+
+		task.delay(
+			1,
+			function()
+
+				if savePosition.Parent then
+
+					savePosition.Text =
+						"SET POSITION"
+				end
+			end
+		)
+	end
+)
+
+teleportButton.MouseButton1Click:Connect(
+	function()
+
+		if not savedCFrame then
+
+			status.Text =
+				"Set a position first."
+
+			addLog(
+				"Teleport requested without saved position.",
+				"WARNING"
+			)
+
+			return
+		end
+
+		local _, _, root =
+			getCharacter()
+
+		if not root then
+
+			addLog(
+				"Teleport failed: character root missing.",
+				"ERROR"
+			)
+
+			return
+		end
+
+		root.CFrame =
+			savedCFrame
+
+		status.Text =
+			"Teleported to saved position."
+
+		addLog(
+			"Teleported to saved position.",
+			"POSITION"
+		)
+	end
+)
+
+autoPositionButton.MouseButton1Click:Connect(
+	function()
+
+		if not savedCFrame then
+
+			status.Text =
+				"Set a position first."
+
+			addLog(
+				"Auto Position requires a saved position.",
+				"WARNING"
+			)
+
+			return
+		end
+
+		autoPosition =
+			not autoPosition
+
+		autoPositionButton.Text =
+			autoPosition
+			and "AUTO POSITION: ON"
+			or "AUTO POSITION: OFF"
+
+		autoPositionButton.BackgroundColor3 =
+			autoPosition
+			and themes[selectedTheme].Main
+			or themes[selectedTheme].Button
+
+		status.Text =
+			autoPosition
+			and "Auto Position ON."
+			or "Auto Position OFF."
+
+		addLog(
+			autoPosition
+			and "Auto Position enabled."
+			or "Auto Position disabled.",
+			"POSITION"
+		)
+
+		updateStats()
+	end
+)
+
+task.spawn(
+	function()
+
+		while gui.Parent do
+
+			if autoPosition
+				and savedCFrame then
+
+				local _, _, root =
+					getCharacter()
+
+				if root then
+
+					root.CFrame =
+						savedCFrame
+				end
+
+				task.wait(
+					POSITION_TIME
+				)
+
+			else
+
+				task.wait(0.1)
+			end
+		end
+	end
+)
+
+--==================================================
+-- CHARACTER STATS
+--==================================================
+
+applyStats.MouseButton1Click:Connect(
+	function()
+
+		local _, humanoid =
+			getCharacter()
+
+		if not humanoid then
+
+			status.Text =
+				"Character not found."
+
+			addLog(
+				"Apply Stats failed: humanoid missing.",
+				"ERROR"
+			)
+
+			return
+		end
+
+		local speed =
+			tonumber(
+				speedBox.Text
+			)
+
+		local jump =
+			tonumber(
+				jumpBox.Text
+			)
+
+		local changes = {}
+
+		if speed then
+
+			speed =
+				math.clamp(
+					speed,
+					0,
+					200
+				)
+
+			humanoid.WalkSpeed =
+				speed
+
+			table.insert(
+				changes,
+				"WalkSpeed=" ..
+					tostring(speed)
+			)
+		end
+
+		if jump then
+
+			jump =
+				math.clamp(
+					jump,
+					0,
+					200
+				)
+
+			humanoid.UseJumpPower =
+				true
+
+			humanoid.JumpPower =
+				jump
+
+			table.insert(
+				changes,
+				"JumpPower=" ..
+					tostring(jump)
+			)
+		end
+
+		if #changes == 0 then
+
+			status.Text =
+				"Enter a valid number."
+
+			addLog(
+				"Apply Stats pressed without valid values.",
+				"WARNING"
+			)
+
+			return
+		end
+
+		status.Text =
+			"Stats applied."
+
+		addLog(
+			"Applied " ..
+				table.concat(
+					changes,
+					", "
+				) .. ".",
+			"CHARACTER"
+		)
+	end
+)
+
+resetButton.MouseButton1Click:Connect(
+	function()
+
+		local _, humanoid =
+			getCharacter()
+
+		if humanoid then
+
+			addLog(
+				"Character reset requested.",
+				"CHARACTER"
+			)
+
+			humanoid.Health = 0
+
+			status.Text =
+				"Character reset."
+		end
+	end
+)
+
+--==================================================
+-- INFINITE JUMP
+--==================================================
+
+infiniteJumpButton.MouseButton1Click:Connect(
+	function()
+
+		infiniteJump =
+			not infiniteJump
+
+		infiniteJumpButton.Text =
+			infiniteJump
+			and "INFINITE JUMP: ON"
+			or "INFINITE JUMP: OFF"
+
+		infiniteJumpButton.BackgroundColor3 =
+			infiniteJump
+			and themes[selectedTheme].Main
+			or themes[selectedTheme].Button
+
+		status.Text =
+			infiniteJump
+			and "Infinite Jump ON."
+			or "Infinite Jump OFF."
+
+		addLog(
+			infiniteJump
+			and "Infinite Jump enabled."
+			or "Infinite Jump disabled.",
+			"CHARACTER"
+		)
+
+		updateStats()
+	end
+)
+
+UserInputService.JumpRequest:Connect(
+	function()
+
+		if not verified
+			or not infiniteJump then
+
+			return
+		end
+
+		local _, humanoid =
+			getCharacter()
+
+		if humanoid then
+
+			humanoid:ChangeState(
+				Enum.HumanoidStateType.Jumping
+			)
+		end
+	end
+)
+
+--==================================================
+-- FREEZE CHARACTER
+--==================================================
+
+freezeCharacterButton.MouseButton1Click:Connect(
+	function()
+
+		local _, humanoid, root =
+			getCharacter()
+
+		if not humanoid or not root then
+
+			status.Text =
+				"Character not found."
+
+			addLog(
+				"Freeze Character failed: character not ready.",
+				"ERROR"
+			)
+
+			return
+		end
+
+		characterFrozen =
+			not characterFrozen
+
+		if characterFrozen then
+
+			root.Anchored =
+				true
+
+			humanoid.AutoRotate =
+				false
+
+			freezeCharacterButton.Text =
+				"FREEZE CHARACTER: ON"
+
+			freezeCharacterButton.BackgroundColor3 =
+				themes[selectedTheme].Main
+
+			status.Text =
+				"Character frozen."
+
+			addLog(
+				"Character frozen.",
+				"CHARACTER"
+			)
+
+		else
+
+			root.Anchored =
+				false
+
+			humanoid.AutoRotate =
+				true
+
+			freezeCharacterButton.Text =
+				"FREEZE CHARACTER: OFF"
+
+			freezeCharacterButton.BackgroundColor3 =
+				themes[selectedTheme].Button
+
+			status.Text =
+				"Character unfrozen."
+
+			addLog(
+				"Character unfrozen.",
+				"CHARACTER"
+			)
+		end
+
+		updateStats()
+	end
+)
+
+--==================================================
+-- KILLSTREAK
+--==================================================
+
+local function updateKillStats(state)
+
+	local _, _, root =
+		getCharacter()
+
+	local studs = 0
+
+	if root
+		and killstreakStartY then
+
+		studs =
+			math.max(
+				0,
+				root.Position.Y -
+					killstreakStartY
+			)
+	end
+
+	local active =
+		killstreakRunning
+		or killstreakFrozen
+
+	killStats.Text =
+		"STATUS: " ..
+			(
+				active
+				and "ON"
+				or "OFF"
+			) ..
+		"\n\n" ..
+
+		"STUDS UP: " ..
+			string.format(
+				"%.1f",
+				studs
+			) ..
+
+		"\nTARGET: " ..
+			tostring(
+				KILLSTREAK_HEIGHT
+			) ..
+
+		"\nSPEED: " ..
+			tostring(
+				KILLSTREAK_SPEED
+			) ..
+
+		"\nSTATE: " ..
+			state ..
+
+		"\nFROZEN: " ..
+			(
+				killstreakFrozen
+				and "YES"
+				or "NO"
+			)
+end
+
+local function stopKillstreak(
+	reason
+)
+
+	killstreakRunning =
+		false
+
+	killstreakFrozen =
+		false
+
+	if killstreakTween then
+
+		pcall(
+			function()
+
+				killstreakTween:
+					Cancel()
+			end
+		)
+
+		killstreakTween =
+			nil
+	end
+
+	if killstreakConnection then
+
+		killstreakConnection:
+			Disconnect()
+
+		killstreakConnection =
+			nil
+	end
+
+	local _, _, root =
+		getCharacter()
+
+	if root then
+
+		root.Anchored =
+			false
+	end
+
+	killToggle.Text =
+		"KILLSTREAK TEST: OFF"
+
+	killToggle.BackgroundColor3 =
+		themes[selectedTheme].Button
+
+	updateKillStats(
+		reason or "IDLE"
+	)
+
+	addLog(
+		"Killstreak test stopped.",
+		"TEST"
+	)
+
+	updateStats()
+end
+
+local function startKillstreak()
+
+	if killstreakRunning then
+		return
+	end
+
+	local _, _, root =
+		getCharacter()
+
+	if not root then
+
+		updateKillStats(
+			"NO ROOT"
+		)
+
+		addLog(
+			"Killstreak start failed: root missing.",
+			"ERROR"
+		)
+
+		return
+	end
+
+	killstreakRunning =
+		true
+
+	killstreakFrozen =
+		false
+
+	killstreakStartY =
+		root.Position.Y
+
+	root.Anchored =
+		true
+
+	killToggle.Text =
+		"KILLSTREAK TEST: ON"
+
+	killToggle.BackgroundColor3 =
+		themes[selectedTheme].Main
+
+	addLog(
+		"Killstreak test started.",
+		"TEST"
+	)
+
+	updateStats()
+
+	local target =
+		root.CFrame *
+		CFrame.new(
+			0,
+			KILLSTREAK_HEIGHT,
+			0
+		)
+
+	local duration =
+		KILLSTREAK_HEIGHT /
+		KILLSTREAK_SPEED
+
+	killstreakTween =
+		TweenService:Create(
+			root,
+			TweenInfo.new(
+				duration,
+				Enum.EasingStyle.Linear
+			),
+			{
+				CFrame = target
+			}
+		)
+
+	local timer = 0
+
+	killstreakConnection =
+		RunService.Heartbeat:Connect(
+			function(dt)
+
+				timer += dt
+
+				if timer >= 0.1 then
+
+					timer = 0
+
+					updateKillStats(
+						"ASCENDING"
+					)
+				end
+			end
+		)
+
+	killstreakTween.Completed:
+		Connect(
+			function(
+				playbackState
+			)
+
+				if playbackState ~=
+					Enum.PlaybackState.Completed then
+
+					return
+				end
+
+				killstreakRunning =
+					false
+
+				killstreakFrozen =
+					true
+
+				if killstreakConnection then
+
+					killstreakConnection:
+						Disconnect()
+
+					killstreakConnection =
+						nil
+				end
+
+				updateKillStats(
+					"COMPLETE / FROZEN"
+				)
+
+				addLog(
+					"Killstreak test completed.",
+					"TEST"
+				)
+
+				updateStats()
+			end
+		)
+
+	killstreakTween:Play()
+end
+
+killToggle.MouseButton1Click:Connect(
+	function()
+
+		if killstreakRunning
+			or killstreakFrozen then
+
+			stopKillstreak()
+
+		else
+
+			startKillstreak()
+		end
+	end
+)
+
+killOpen.MouseButton1Click:Connect(
+	function()
+
+		main.Visible =
+			false
+
+		killPanel.Visible =
+			true
+
+		updateKillStats(
+			"IDLE"
+		)
+
+		addLog(
+			"Opened Killstreak Test panel.",
+			"UI"
+		)
+	end
+)
+
+killClose.MouseButton1Click:Connect(
+	function()
+
+		killPanel.Visible =
+			false
+
+		main.Visible =
+			true
+
+		addLog(
+			"Closed Killstreak Test panel.",
+			"UI"
+		)
+	end
+)
+
+--==================================================
+-- MORPH REMOTE
+--==================================================
+
+local function getMorphRemote()
+
+	local remote =
+		ReplicatedStorage:
+		FindFirstChild(
+			MORPH_REMOTE_NAME
+		)
+
+	if remote
+		and remote:IsA("RemoteEvent") then
+
+		return remote
+	end
+
+	return nil
+end
+
+--==================================================
+-- NOCLIP
+--==================================================
+
+local function setMorphNoclip(
+	enabled
+)
+
+	morphNoclip =
+		enabled
+
+	if morphNoclipConnection then
+
+		morphNoclipConnection:
+			Disconnect()
+
+		morphNoclipConnection =
+			nil
+	end
+
+	if not enabled then
+
+		for part, state in pairs(
+			morphCollisionStates
+		) do
+
+			if part
+				and part.Parent then
+
+				part.CanCollide =
+					state
+			end
+		end
+
+		table.clear(
+			morphCollisionStates
+		)
+
+		return
+	end
+
+	local function applyNoclip()
+
+		local character =
+			player.Character
+
+		if not character then
+			return
+		end
+
+		for _, part in ipairs(
+			character:GetDescendants()
+		) do
+
+			if part:IsA("BasePart") then
+
+				if morphCollisionStates[part]
+					== nil then
+
+					morphCollisionStates[part] =
+						part.CanCollide
+				end
+
+				part.CanCollide =
+					false
+			end
+		end
+	end
+
+	applyNoclip()
+
+	morphNoclipConnection =
+		RunService.Heartbeat:Connect(
+			function()
+
+				if morphNoclip then
+
+					applyNoclip()
+				end
+			end
+		)
+end
+
+--==================================================
+-- MORPH STATS
+--==================================================
+
+local function updateMorphStats(
+	state
+)
+
+	local _, _, root =
+		getCharacter()
+
+	local studsDown = 0
+
+	if root
+		and morphStartCFrame then
+
+		studsDown =
+			math.max(
+				0,
+				morphStartCFrame.Position.Y -
+					root.Position.Y
+			)
+
+		studsDown =
+			math.min(
+				studsDown,
+				MORPH_DROP_DISTANCE
+			)
+	end
+
+	local active =
+		morphRunning
+		or morphFinished
+
+	morphStats.Text =
+		"STATUS: " ..
+			(
+				active
+				and "ON"
+				or "OFF"
+			) ..
+		"\n\n" ..
+
+		"STUDS DOWN: " ..
+			string.format(
+				"%.1f",
+				studsDown
+			) ..
+
+		"\nTARGET: " ..
+			tostring(
+				MORPH_DROP_DISTANCE
+			) ..
+
+		"\nSPEED: " ..
+			tostring(
+				MORPH_SPEED
+			) ..
+
+		"\nSTATE: " ..
+			state ..
+
+		"\nNOCLIP: " ..
+			(
+				morphNoclip
+				and "ON"
+				or "OFF"
+			) ..
+
+		"\nFROZEN: " ..
+			(
+				morphFinished
+				and "YES"
+				or "NO"
+			)
+end
+
+--==================================================
+-- STOP MORPH
+--==================================================
+
+local function stopMorph(
+	reason
+)
+
+	morphToken += 1
+
+	morphRunning =
+		false
+
+	morphFinished =
+		false
+
+	setMorphNoclip(
+		false
+	)
+
+	if morphTween then
+
+		pcall(
+			function()
+
+				morphTween:
+					Cancel()
+			end
+		)
+
+		morphTween =
+			nil
+	end
+
+	if morphConnection then
+
+		morphConnection:
+			Disconnect()
+
+		morphConnection =
+			nil
+	end
+
+	local _, humanoid, root =
+		getCharacter()
+
+	if root then
+
+		root.Anchored =
+			false
+	end
+
+	if humanoid then
+
+		humanoid.AutoRotate =
+			true
+	end
+
+	morphToggle.Text =
+		"MORPH TEST: OFF"
+
+	morphToggle.BackgroundColor3 =
+		themes[selectedTheme].Button
+
+	updateMorphStats(
+		reason or "IDLE"
+	)
+
+	addLog(
+		"Morph test stopped.",
+		"TEST"
+	)
+
+	updateStats()
+end
+
+--==================================================
+-- START MORPH
+--==================================================
+
+local function startMorph()
+
+	if morphRunning then
+		return
+	end
+
+	local character, humanoid, root =
+		getCharacter()
+
+	if not character
+		or not humanoid
+		or not root then
+
+		updateMorphStats(
+			"CHARACTER NOT READY"
+		)
+
+		addLog(
+			"Morph start failed: character not ready.",
+			"ERROR"
+		)
+
+		return
+	end
+
+	morphToken += 1
+
+	local token =
+		morphToken
+
+	morphRunning =
+		true
+
+	morphFinished =
+		false
+
+	morphStartCFrame =
+		root.CFrame
+
+	setMorphNoclip(
+		true
+	)
+
+	root.Anchored =
+		true
+
+	humanoid.AutoRotate =
+		false
+
+	morphToggle.Text =
+		"MORPH TEST: ON"
+
+	morphToggle.BackgroundColor3 =
+		themes[selectedTheme].Main
+
+	local remote =
+		getMorphRemote()
+
+	if remote then
+
+		pcall(
+			function()
+
+				remote:
+					FireServer(
+						"Start"
+					)
+			end
+		)
+
+		addLog(
+			"Morph server Start event fired.",
+			"REMOTE"
+		)
+
+	else
+
+		addLog(
+			"Morph RemoteEvent not found; using local test.",
+			"WARNING"
+		)
+	end
+
+	updateMorphStats(
+		remote
+		and "SERVER REQUESTED"
+		or "LOCAL TEST"
+	)
+
+	updateStats()
+
+	task.delay(
+		0.15,
+		function()
+
+			if token ~= morphToken then
+				return
+			end
+
+			if not morphRunning then
+				return
+			end
+
+			local _,
+				currentHumanoid,
+				currentRoot =
+				getCharacter()
+
+			if not currentHumanoid
+				or not currentRoot then
+
+				stopMorph(
+					"CHARACTER LOST"
+				)
+
+				return
+			end
+
+			setMorphNoclip(
+				true
+			)
+
+			morphStartCFrame =
+				currentRoot.CFrame
+
+			currentRoot.Anchored =
+				true
+
+			currentHumanoid.AutoRotate =
+				false
+
+			local target =
+				morphStartCFrame *
+				CFrame.new(
+					0,
+					-MORPH_DROP_DISTANCE,
+					0
+				)
+
+			local duration =
+				MORPH_DROP_DISTANCE /
+				MORPH_SPEED
+
+			morphTween =
+				TweenService:Create(
+					currentRoot,
+					TweenInfo.new(
+						duration,
+						Enum.EasingStyle.Linear
+					),
+					{
+						CFrame = target
+					}
+				)
+
+			local timer = 0
+
+			morphConnection =
+				RunService.Heartbeat:Connect(
+					function(dt)
+
+						if token ~= morphToken then
+							return
+						end
+
+						timer += dt
+
+						if timer >= 0.1 then
+
+							timer = 0
+
+							updateMorphStats(
+								"MOVING DOWN"
+							)
+						end
+					end
+				)
+
+			morphTween.Completed:
+				Connect(
+					function(
+						playbackState
+					)
+
+						if token ~=
+							morphToken then
+
+							return
+						end
+
+						if playbackState ~=
+							Enum.PlaybackState.Completed then
+
+							return
+						end
+
+						morphRunning =
+							false
+
+						morphFinished =
+							true
+
+						if morphConnection then
+
+							morphConnection:
+								Disconnect()
+
+							morphConnection =
+								nil
+						end
+
+						local _,
+							finalHumanoid,
+							finalRoot =
+							getCharacter()
+
+						if finalRoot then
+
+							finalRoot.Anchored =
+								true
+						end
+
+						if finalHumanoid then
+
+							finalHumanoid.AutoRotate =
+								false
+						end
+
+						setMorphNoclip(
+							true
+						)
+
+						morphToggle.Text =
+							"MORPH COMPLETE"
+
+						morphToggle.BackgroundColor3 =
+							themes[selectedTheme].Main
+
+						updateMorphStats(
+							"COMPLETE / FROZEN"
+						)
+
+						addLog(
+							"Morph test completed.",
+							"TEST"
+						)
+
+						updateStats()
+					end
+				)
+
+			morphTween:Play()
+		end
+	)
+end
+
+morphToggle.MouseButton1Click:Connect(
+	function()
+
+		if morphRunning then
+
+			stopMorph()
+
+			return
+		end
+
+		if morphFinished then
+
+			local remote =
+				getMorphRemote()
+
+			if remote then
+
+				pcall(
+					function()
+
+						remote:
+							FireServer(
+								"Stop"
+							)
+					end
+				)
+
+				addLog(
+					"Morph server Stop event fired.",
+					"REMOTE"
+				)
+			end
+
+			stopMorph()
+
+			return
+		end
+
+		startMorph()
+	end
+)
+
+morphOpen.MouseButton1Click:Connect(
+	function()
+
+		main.Visible =
+			false
+
+		morphPanel.Visible =
+			true
+
+		updateMorphStats(
+			"IDLE"
+		)
+
+		addLog(
+			"Opened Morph Test panel.",
+			"UI"
+		)
+	end
+)
+
+morphClose.MouseButton1Click:Connect(
+	function()
+
+		morphPanel.Visible =
+			false
+
+		main.Visible =
+			true
+
+		addLog(
+			"Closed Morph Test panel.",
+			"UI"
+		)
+	end
+)
+
+--==================================================
+-- KEY SYSTEM
+--==================================================
+
+updateContinue.MouseButton1Click:Connect(
+	function()
+
+		updateFrame.Visible =
+			false
+
+		keyFrame.Visible =
+			true
+
+		keyBox.Text =
+			""
+
+		keyStatus.Text =
+			"Enter your key"
+
+		keyStatus.TextColor3 =
+			Color3.fromRGB(
+				170,
+				170,
+				170
+			)
+
+		addLog(
+			"Update screen completed.",
+			"KEY"
+		)
+	end
+)
+
+getKey.MouseButton1Click:Connect(
+	function()
+
+		keyStatus.Text =
+			"Use the key link to obtain your key.\n\n" ..
+			GET_KEY_URL
+
+		keyStatus.TextColor3 =
+			Color3.fromRGB(
+				255,
+				190,
+				70
+			)
+
+		addLog(
+			"Get Key selected.",
+			"KEY"
+		)
+	end
+)
+
+verify.MouseButton1Click:Connect(
+	function()
+
+		if keyBox.Text ==
+			VALID_KEY then
+
+			verified =
+				true
+
+			keyStatus.Text =
+				"✓ KEY VERIFIED"
+
+			keyStatus.TextColor3 =
+				Color3.fromRGB(
+					80,
+					255,
+					120
+				)
+
+			addLog(
+				"Key verification successful.",
+				"KEY"
+			)
+
+			updateStats()
+
+			task.wait(0.35)
+
+			keyFrame.Visible =
+				false
+
+			main.Visible =
+				true
+
+			openButton.Visible =
+				false
+
+			status.Text =
+				"NULL HUB V3.2.1 • READY"
+
+			addLog(
+				"Main interface unlocked.",
+				"SYSTEM"
+			)
+
+		else
+
+			verified =
+				false
+
+			keyStatus.Text =
+				"✕ INVALID KEY"
+
+			keyStatus.TextColor3 =
+				Color3.fromRGB(
+					255,
+					70,
+					70
+				)
+
+			addLog(
+				"Invalid key entered.",
+				"WARNING"
+			)
+
+			keyBox.Text =
+				""
+		end
+	end
+)
+
+--==================================================
+-- FONT / THEME EVENTS
+--==================================================
+
+fontButton.MouseButton1Click:Connect(
+	function()
+
+		fontIndex += 1
+
+		if fontIndex > #fonts then
+			fontIndex = 1
+		end
+
+		selectedFont =
+			fonts[fontIndex].Name
+
+		applyFont()
+
+		addLog(
+			"Font changed to " ..
+				selectedFont .. ".",
+			"UI"
+		)
+	end
+)
+
+themeButton.MouseButton1Click:Connect(
+	function()
+
+		themeIndex += 1
+
+		if themeIndex > #themeNames then
+			themeIndex = 1
+		end
+
+		selectedTheme =
+			themeNames[themeIndex]
+
+		applyTheme()
+
+		addLog(
+			"Theme changed to " ..
+				selectedTheme .. ".",
+			"UI"
+		)
+	end
+)
+
+--==================================================
+-- OPEN / CLOSE
+--==================================================
+
+close.MouseButton1Click:Connect(
+	function()
+
+		main.Visible =
+			false
+
+		openButton.Visible =
+			true
+
+		addLog(
+			"Main GUI minimized.",
+			"UI"
+		)
+	end
+)
+
+openButton.MouseButton1Click:Connect(
+	function()
+
+		if not verified then
+			return
+		end
+
+		main.Visible =
+			true
+
+		openButton.Visible =
+			false
+
+		addLog(
+			"Main GUI reopened.",
+			"UI"
+		)
+	end
+)
+
+--==================================================
+-- DRAG SYSTEM
+--==================================================
+
+local function makeDraggable(
+	frame,
+	handle
+)
+
+	handle =
+		handle or frame
+
+	local dragging =
+		false
+
+	local dragStart =
+		nil
+
+	local startPosition =
+		nil
+
+	handle.InputBegan:
+		Connect(
+			function(input)
+
+				if
+					input.UserInputType ==
+						Enum.UserInputType.MouseButton1
+					or
+					input.UserInputType ==
+						Enum.UserInputType.Touch
+				then
+
+					dragging =
+						true
+
+					dragStart =
+						input.Position
+
+					startPosition =
+						frame.Position
+
+					input.Changed:
+						Connect(
+							function()
+
+								if
+									input.UserInputState ==
+										Enum.UserInputState.End
+								then
+
+									dragging =
+										false
+								end
+							end
+						)
+				end
+			end
+		)
+
+	UserInputService.InputChanged:
+		Connect(
+			function(input)
+
+				if not dragging then
+					return
+				end
+
+				if
+					input.UserInputType ==
+						Enum.UserInputType.MouseMovement
+					or
+					input.UserInputType ==
+						Enum.UserInputType.Touch
+				then
+
+					local delta =
+						input.Position -
+						dragStart
+
+					frame.Position =
+						UDim2.new(
+							startPosition.X.Scale,
+							startPosition.X.Offset +
+								delta.X,
+							startPosition.Y.Scale,
+							startPosition.Y.Offset +
+								delta.Y
+						)
+				end
+			end
+		)
+end
+
+makeDraggable(
+	main,
+	title
+)
+
+makeDraggable(
+	keyFrame,
+	keyTitle
+)
+
+makeDraggable(
+	updateFrame,
+	updateTitle
+)
+
+makeDraggable(
+	killPanel,
+	killPanelTitle
+)
+
+makeDraggable(
+	morphPanel,
+	morphPanelTitle
+)
+
+makeDraggable(
+	openButton
+)
+
+--==================================================
+-- RESPAWN SAFETY
+--==================================================
+
+player.CharacterAdded:Connect(
+	function(character)
+
+		addLog(
+			"Character respawn detected.",
+			"SYSTEM"
+		)
+
+		morphToken += 1
+
+		setMorphNoclip(
+			false
+		)
+
+		morphRunning =
+			false
+
+		morphFinished =
+			false
+
+		killstreakRunning =
+			false
+
+		killstreakFrozen =
+			false
+
+		characterFrozen =
+			false
+
+		if morphTween then
+
+			pcall(
+				function()
+
+					morphTween:
+						Cancel()
+				end
+			)
+
+			morphTween =
+				nil
+		end
+
+		if morphConnection then
+
+			morphConnection:
+				Disconnect()
+
+			morphConnection =
+				nil
+		end
+
+		if killstreakTween then
+
+			pcall(
+				function()
+
+					killstreakTween:
+						Cancel()
+				end
+			)
+
+			killstreakTween =
+				nil
+		end
+
+		if killstreakConnection then
+
+			killstreakConnection:
+				Disconnect()
+
+			killstreakConnection =
+				nil
+		end
+
+		task.wait(0.5)
+
+		local humanoid =
+			character:
+			FindFirstChildOfClass(
+				"Humanoid"
+			)
+
+		local root =
+			character:
+			FindFirstChild(
+				"HumanoidRootPart"
+			)
+
+		if root then
+
+			root.Anchored =
+				false
+		end
+
+		if humanoid then
+
+			humanoid.AutoRotate =
+				true
+		end
+
+		freezeCharacterButton.Text =
+			"FREEZE CHARACTER: OFF"
+
+		freezeCharacterButton.BackgroundColor3 =
+			themes[selectedTheme].Button
+
+		morphToggle.Text =
+			"MORPH TEST: OFF"
+
+		killToggle.Text =
+			"KILLSTREAK TEST: OFF"
+
+		morphToggle.BackgroundColor3 =
+			themes[selectedTheme].Button
+
+		killToggle.BackgroundColor3 =
+			themes[selectedTheme].Button
+
+		updateMorphStats(
+			"IDLE"
+		)
+
+		updateKillStats(
+			"IDLE"
+		)
+
+		updateStats()
+	end
+)
+
+--==================================================
+-- RED BOX CLEANUP
+--==================================================
+
+local function removeOldControlOutlines()
+
+	local namesToRemove = {
+
+		"ControlOutline",
+		"CharacterControlsOutline",
+		"RedControlBox",
+		"ControlsBorder"
+	}
+
+	for _, name in ipairs(
+		namesToRemove
+	) do
+
+		local object =
+			gui:FindFirstChild(
+				name,
+				true
+			)
+
+		if object then
+
+			object:Destroy()
+		end
+	end
+
+	for _, object in ipairs({
+
+		controlsTitle,
+		speedBox,
+		jumpBox,
+		applyStats,
+		resetButton,
+		infiniteJumpButton,
+		freezeCharacterButton
+
+	}) do
+
+		for _, child in ipairs(
+			object:GetChildren()
+		) do
+
+			if child:IsA("UIStroke") then
+
+				child:Destroy()
+			end
+		end
+	end
+end
+
+--==================================================
+-- LIVE STATS
+--==================================================
+
+task.spawn(
+	function()
+
+		while gui.Parent do
+
+			if page3.Visible then
+
+				updateStats()
+
+				task.wait(1)
+
+			else
+
+				task.wait(0.25)
+			end
+		end
+	end
+)
+
+--==================================================
+-- INITIAL SETUP
+--==================================================
+
+connectViewport()
+
+removeOldControlOutlines()
+
+applyFont()
+applyTheme()
+
+main.Visible =
+	false
+
+keyFrame.Visible =
+	false
+
+updateFrame.Visible =
+	false
+
+openButton.Visible =
+	false
+
+killPanel.Visible =
+	false
+
+morphPanel.Visible =
+	false
+
+showPage1()
+
+updateStats()
+renderLogs()
+
+--==================================================
+-- LOADING CONTINUES
+--==================================================
+
+loadingStep(
+	"Character controls ready.",
+	0.42
+)
+
+loadingStep(
+	"Preparing game test systems...",
+	0.58
+)
+
+loadingStep(
+	"Checking morph controller...",
+	0.72
+)
+
+local morphRemote =
+	getMorphRemote()
+
+if morphRemote then
+
+	addLog(
+		"Morph RemoteEvent detected.",
+		"REMOTE"
+	)
+
+else
+
+	addLog(
+		"Morph RemoteEvent not found; local test mode available.",
+		"WARNING"
+	)
+end
+
+loadingStep(
+	"Preparing key system...",
+	0.84
+)
+
+loadingStep(
+	"Loading themes and script log...",
+	0.92
+)
+
+loadingStep(
+	"NULL HUB V3.2.1 READY!",
+	1
+)
+
+addLog(
+	"Loading sequence completed successfully.",
+	"SYSTEM"
+)
+
+task.wait(0.35)
+
+--==================================================
+-- DESTROY LOADING SCREEN
+--==================================================
+
+if loadingGui
+	and loadingGui.Parent then
+
+	loadingGui:Destroy()
+end
+
+--==================================================
+-- SHOW UPDATE SCREEN
+--==================================================
+
+updateFrame.Visible =
+	true
+
+main.Visible =
+	false
+
+keyFrame.Visible =
+	false
+
+addLog(
+	"Update screen displayed.",
+	"SYSTEM"
+)
+
+renderLogs()
+updateStats()
